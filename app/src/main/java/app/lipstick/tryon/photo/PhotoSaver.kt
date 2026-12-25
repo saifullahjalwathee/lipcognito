@@ -21,7 +21,7 @@ object PhotoSaver {
             put(Media.DISPLAY_NAME, "$name.jpg")
             put(Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Lipstick Try-On")
+                put(Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Lipcognito")
                 put(Media.IS_PENDING, 1) // hidden from the gallery until it is complete
             }
         }

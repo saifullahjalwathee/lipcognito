@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Lipstick Try-On</string>
+    <string name="app_name">Lipcognito</string>
     <string name="camera_needed">The camera is used to show lipstick on your face. Everything stays on this phone.</string>
     <string name="allow_camera">Allow camera</string>
     <string name="open_settings">Open settings</string>

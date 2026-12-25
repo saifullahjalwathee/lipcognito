@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "lipstick-tryon"
+rootProject.name = "lipcognito"
 include(":app")
