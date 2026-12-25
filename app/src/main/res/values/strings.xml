@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Lipstick Try-On</string>
+    <string name="camera_needed">The camera is used to show lipstick on your face. Everything stays on this phone.</string>
+    <string name="allow_camera">Allow camera</string>
+    <string name="open_settings">Open settings</string>
+    <string name="camera_failed">The front camera could not be started.</string>
+    <string name="no_lipstick">No lipstick</string>
+    <string name="strength">Strength</string>
+    <string name="custom_color">Your colour</string>
+    <string name="hue">Colour</string>
+    <string name="tone">Tone: right is stronger, up is brighter</string>
+    <string name="take_photo">Take photo</string>
+    <string name="photo_saved">Saved to your gallery</string>
+    <string name="photo_saved_bare">Saved without lipstick: no face was found</string>
+    <string name="photo_failed">The photo could not be saved</string>
+    <string name="photo_permission">Allow storage access to save photos</string>
+</resources>
