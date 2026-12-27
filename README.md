@@ -4,9 +4,15 @@
 
 Lipcognito is a private virtual lipstick try-on app for Android. Point the camera at your face, or pick a photo, and see how a shade looks on you. Everything happens on your phone. The app doesn't even have permission to use the internet.
 
+[![Download for Android](docs/download.svg)](https://github.com/saifullahjalwathee/lipcognito/releases/latest/download/lipcognito.apk)
+
 ## Get it
 
-Download the newest APK from the [Releases page](https://github.com/saifullahjalwathee/lipcognito/releases/latest) and open it on your phone. The first time, Android asks whether your browser or file app may install apps.
+1. On your phone, tap the button above or [download the newest version here](https://github.com/saifullahjalwathee/lipcognito/releases/latest/download/lipcognito.apk).
+2. Open the file. The first time, Android asks whether your browser or file app may install apps.
+3. Allow the camera when the app asks, and you're in.
+
+Older versions and what changed are on the [Releases page](https://github.com/saifullahjalwathee/lipcognito/releases).
 
 If you like to check: every release is signed with the same key, with this SHA-256 fingerprint:
 
@@ -73,7 +79,7 @@ Android 9 or newer, on a 64-bit ARM phone, which covers most phones from the las
 
 ### Is it on Google Play or F-Droid?
 
-Not yet. For now, get it from the [Releases page](https://github.com/saifullahjalwathee/lipcognito/releases/latest). F-Droid is planned for the middle of 2027.
+Not yet. For now, [download it here](https://github.com/saifullahjalwathee/lipcognito/releases/latest/download/lipcognito.apk). F-Droid is planned for the middle of 2027.
 
 ### Is it free?
 

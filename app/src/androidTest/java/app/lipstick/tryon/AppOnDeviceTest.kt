@@ -134,6 +134,10 @@ class AppOnDeviceTest {
             Log.i("LipstickTest", "picture ready after ${SystemClock.uptimeMillis() - shown} ms, right after opening the app")
             SystemClock.sleep(500) // until it is drawn
             save(instrumentation.uiAutomation.takeScreenshot(), "picture_painted")
+            tap(context.getString(R.string.custom_color))
+            SystemClock.sleep(500) // until the picker is open
+            save(instrumentation.uiAutomation.takeScreenshot(), "picture_picker")
+            tap(SHADES[0].name)
             tap(takePhoto)
             waitUntil("a copy is saved") { photos() != before }
             SystemClock.sleep(500) // until it is written completely

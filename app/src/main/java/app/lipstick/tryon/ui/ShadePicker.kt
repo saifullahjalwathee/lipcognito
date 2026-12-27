@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.lipstick.tryon.R
 import app.lipstick.tryon.model.SHADES
@@ -80,13 +81,14 @@ fun ShadePicker(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val name = when (selected) {
-                CUSTOM_SHADE -> "#%06X".format(custom.rgb)
-                else -> SHADES.getOrNull(selected)?.name ?: bare
-            }
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), Color.White)
-                if (selected == CUSTOM_SHADE) FoldButton(pickerOpen) { pickerOpen = !pickerOpen }
+            if (selected == CUSTOM_SHADE) {
+                // Takes the width it needs, which is the same for every colour, so the slider stays put.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("#%06X".format(custom.rgb), color = Color.White, fontFamily = FontFamily.Monospace, maxLines = 1)
+                    FoldButton(pickerOpen) { pickerOpen = !pickerOpen }
+                }
+            } else {
+                Text(SHADES.getOrNull(selected)?.name ?: bare, Modifier.weight(1f), Color.White)
             }
             Slider(
                 value = intensity,
