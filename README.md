@@ -102,7 +102,7 @@ adb install app/build/outputs/apk/release/app-release.apk
 
 On Windows, use `gradlew.bat`. Building needs the internet to fetch the libraries. The finished app doesn't.
 
-Curious how it works, how fast it is and what went wrong on the way? It's all in [docs/feasibility.md](docs/feasibility.md).
+Changed something? `./gradlew testDebugUnitTest` runs the tests that need no phone. For the rest, plug in a phone, open the app once, allow the camera, and run `./gradlew connectedDebugAndroidTest`. That removes the app from the phone when it's done.
 
 ## Built with
 
