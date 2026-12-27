@@ -17,16 +17,25 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +51,8 @@ private val RAINBOW = Brush.sweepGradient((0..360 step 60).map { Color.hsv(it.to
 
 /**
  * Shade circles, a strength slider and the photo button. [selected] is a position in [SHADES],
- * [NO_SHADE], or [CUSTOM_SHADE], which also opens the colour picker.
+ * [NO_SHADE], or [CUSTOM_SHADE], which also opens the colour picker. That can be folded away to see
+ * the face behind it, and the colour stays.
  */
 @Composable
 fun ShadePicker(
@@ -59,11 +69,12 @@ fun ShadePicker(
     val bare = stringResource(R.string.no_lipstick)
     val yours = stringResource(R.string.custom_color)
     val strength = stringResource(R.string.strength)
+    var pickerOpen by rememberSaveable { mutableStateOf(true) }
     Column(
         modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).navigationBarsPadding().padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (selected == CUSTOM_SHADE) ColorPicker(custom, onCustom, Modifier.padding(horizontal = 20.dp))
+        if (selected == CUSTOM_SHADE && pickerOpen) ColorPicker(custom, onCustom, Modifier.padding(horizontal = 20.dp))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -73,11 +84,14 @@ fun ShadePicker(
                 CUSTOM_SHADE -> "#%06X".format(custom.rgb)
                 else -> SHADES.getOrNull(selected)?.name ?: bare
             }
-            Text(name, Modifier.weight(1f), Color.White)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), Color.White)
+                if (selected == CUSTOM_SHADE) FoldButton(pickerOpen) { pickerOpen = !pickerOpen }
+            }
             Slider(
                 value = intensity,
                 onValueChange = onIntensity,
-                modifier = Modifier.weight(1.4f).semantics { contentDescription = strength },
+                modifier = Modifier.weight(1.1f).semantics { contentDescription = strength },
                 enabled = selected != NO_SHADE,
                 colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White),
             )
@@ -88,12 +102,29 @@ fun ShadePicker(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item { Swatch(bare, null, selected == NO_SHADE) { onSelect(NO_SHADE) } }
-            item { Swatch(yours, RAINBOW, selected == CUSTOM_SHADE) { onSelect(CUSTOM_SHADE) } }
+            item {
+                Swatch(yours, RAINBOW, selected == CUSTOM_SHADE) {
+                    pickerOpen = selected != CUSTOM_SHADE || !pickerOpen
+                    onSelect(CUSTOM_SHADE)
+                }
+            }
             itemsIndexed(SHADES) { i, shade ->
                 val color = SolidColor(Color(0xFF000000 or shade.rgb.toLong()))
                 Swatch(shade.name, color, selected == i) { onSelect(i) }
             }
         }
+    }
+}
+
+/** An arrow that points down to fold the colour picker away, and up to bring it back. */
+@Composable
+private fun FoldButton(open: Boolean, onClick: () -> Unit) {
+    IconButton(onClick, colors = IconButtonDefaults.iconButtonColors(Color.White.copy(alpha = 0.2f), Color.White)) {
+        Icon(
+            painterResource(R.drawable.ic_fold),
+            stringResource(if (open) R.string.hide_picker else R.string.show_picker),
+            Modifier.rotate(if (open) 0f else 180f),
+        )
     }
 }
 

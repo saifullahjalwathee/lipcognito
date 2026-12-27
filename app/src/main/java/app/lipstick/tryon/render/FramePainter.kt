@@ -3,6 +3,7 @@ package app.lipstick.tryon.render
 import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import app.lipstick.tryon.camera.CameraFrame
+import app.lipstick.tryon.face.Face
 import app.lipstick.tryon.face.FaceMask
 import app.lipstick.tryon.face.LipContours
 import app.lipstick.tryon.face.LipMesh
@@ -10,7 +11,11 @@ import app.lipstick.tryon.model.Look
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.log2
 import kotlin.math.pow
+
+/** Where to draw, in pixels from the bottom left of the view, which is how OpenGL counts. */
+class Viewport(val left: Int, val bottom: Int, val width: Int, val height: Int)
 
 /**
  * Draws a frame and its lipstick into whatever OpenGL is currently rendering to. The live view and
@@ -23,71 +28,92 @@ class FramePainter {
     private var texture = 0
     private var width = 0
     private var height = 0
+    private var shrinks = false
 
     // Kept so the last frame can be drawn again when the view refreshes without a new one.
     private var rotationDegrees = 0
     private var mirror = false
-    private var hasLips = false
-    private var lipLight = 1f
+    private var faces = emptyList<Face>()
 
-    private var mask: FaceMask? = null
-    private var maskTexture = 0
-    private var maskPixels: ByteArray? = null // what the texture holds
+    /** What drawing one face needs. The first face uses the first of these, and so on. */
+    private class Slot {
+        val mesh = LipMesh()
+        val meshBuffer = floatBuffer(mesh.vertices.size)
+        val outline = floatBuffer(2 * LipContours.ALL.size)
+        var maskTexture = 0
+        var maskPixels: ByteArray? = null // what the texture holds
+    }
 
-    private val mesh = LipMesh()
-    private val meshBuffer = floatBuffer(mesh.vertices.size)
-    private val outline = floatBuffer(2 * LipContours.ALL.size)
+    private val slots = ArrayList<Slot>()
     private val corners = floatBuffer(8).apply {
         put(floatArrayOf(0f, 0f, 0f, 1f, 1f, 0f, 1f, 1f)).rewind()
     }
 
     val hasFrame get() = texture != 0
 
-    /** Copies [frame] to the GPU. The frame can be reused afterwards. */
-    fun load(frame: CameraFrame) {
+    /**
+     * Copies [frame] to the GPU. The frame can be reused afterwards. [shrinks] prepares it for being
+     * drawn much smaller than it is, which would otherwise look jagged.
+     */
+    fun load(frame: CameraFrame, shrinks: Boolean = false) {
         val bitmap = frame.bitmap
-        if (bitmap.width != width || bitmap.height != height) {
-            if (texture != 0) glDeleteTextures(1, intArrayOf(texture), 0)
-            texture = createTexture(bitmap.width, bitmap.height)
+        if (bitmap.width != width || bitmap.height != height || shrinks != this.shrinks) {
+            clear()
+            val levels = if (shrinks) log2(maxOf(bitmap.width, bitmap.height).toFloat()).toInt() + 1 else 1
+            texture = createTexture(bitmap.width, bitmap.height, levels = levels)
             width = bitmap.width
             height = bitmap.height
+            this.shrinks = shrinks
         }
         glBindTexture(GL_TEXTURE_2D, texture)
         GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bitmap)
+        if (shrinks) glGenerateMipmap(GL_TEXTURE_2D)
         rotationDegrees = frame.rotationDegrees
         mirror = frame.mirror
-        hasLips = frame.hasLips
-        if (hasLips) {
-            lipLight = frame.lipLight
-            loadMask(frame.mask)
-            mesh.update(frame.lips, width, height)
-            meshBuffer.clear()
-            meshBuffer.put(mesh.vertices).rewind()
-            outline.clear()
-            outline.put(frame.lips).rewind()
+        faces = frame.faces
+        faces.forEachIndexed { i, face ->
+            if (i == slots.size) slots += Slot()
+            slots[i].load(face)
         }
     }
 
-    private fun loadMask(newMask: FaceMask?) {
-        mask = newMask
-        if (newMask == null || newMask.pixels === maskPixels) return
-        maskPixels = newMask.pixels
+    /** Forgets the frame, so nothing is drawn until the next one. */
+    fun clear() {
+        if (texture != 0) glDeleteTextures(1, intArrayOf(texture), 0)
+        texture = 0
+        width = 0
+        height = 0
+    }
+
+    private fun Slot.load(face: Face) {
+        mesh.update(face.lips, width, height)
+        meshBuffer.clear()
+        meshBuffer.put(mesh.vertices).rewind()
+        outline.clear()
+        outline.put(face.lips).rewind()
+
+        val pixels = face.mask?.pixels
+        if (pixels == null || pixels === maskPixels) return
+        maskPixels = pixels
         if (maskTexture == 0) maskTexture = createTexture(FaceMask.SIZE, FaceMask.SIZE, GL_R8)
         glBindTexture(GL_TEXTURE_2D, maskTexture)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
         glTexSubImage2D(
             GL_TEXTURE_2D, 0, 0, 0, FaceMask.SIZE, FaceMask.SIZE, GL_RED, GL_UNSIGNED_BYTE,
-            ByteBuffer.wrap(newMask.pixels),
+            ByteBuffer.wrap(pixels),
         )
     }
 
-    /** [flip] turns the picture upside down, which is how OpenGL hands back pixels it is asked for. */
-    fun draw(viewWidth: Int, viewHeight: Int, look: Look?, showOutline: Boolean = false, flip: Boolean = false) {
+    /**
+     * Fills [view] with the frame, or with [fit] shows all of it. [flip] turns the picture upside
+     * down, which is how OpenGL hands back pixels it is asked for.
+     */
+    fun draw(view: Viewport, look: Look?, showOutline: Boolean = false, fit: Boolean = false, flip: Boolean = false) {
         val frameToClip = FrameTransform.frameToClip(
-            width, height, rotationDegrees, mirror, viewWidth, viewHeight,
+            width, height, rotationDegrees, mirror, view.width, view.height, fit,
         )
         if (flip) for (i in 1..7 step 3) frameToClip[i] = -frameToClip[i]
-        glViewport(0, 0, viewWidth, viewHeight)
+        glViewport(view.left, view.bottom, view.width, view.height)
         glBindTexture(GL_TEXTURE_2D, texture)
         glEnableVertexAttribArray(POSITION)
 
@@ -95,13 +121,15 @@ class FramePainter {
         glVertexAttribPointer(POSITION, 2, GL_FLOAT, false, 0, corners)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
-        if (hasLips && look != null && look.intensity > 0) drawLipstick(look, frameToClip)
-        if (hasLips && showOutline) {
+        if (faces.isNotEmpty() && look != null && look.intensity > 0) drawLipstick(look, frameToClip)
+        if (faces.isNotEmpty() && showOutline) {
             use(outlineProgram, frameToClip)
             glLineWidth(3f)
-            glVertexAttribPointer(POSITION, 2, GL_FLOAT, false, 0, outline)
-            glDrawArrays(GL_LINE_LOOP, 0, LipContours.SIZE)
-            glDrawArrays(GL_LINE_LOOP, LipContours.SIZE, LipContours.SIZE)
+            for (i in faces.indices) {
+                glVertexAttribPointer(POSITION, 2, GL_FLOAT, false, 0, slots[i].outline)
+                glDrawArrays(GL_LINE_LOOP, 0, LipContours.SIZE)
+                glDrawArrays(GL_LINE_LOOP, LipContours.SIZE, LipContours.SIZE)
+            }
         }
     }
 
@@ -113,9 +141,12 @@ class FramePainter {
             linear(rgb shr 16), linear(rgb shr 8), linear(rgb),
         )
         glUniform1f(glGetUniformLocation(lipstickProgram, "uIntensity"), look.intensity)
-        glUniform1f(glGetUniformLocation(lipstickProgram, "uLipLight"), lipLight)
+        faces.forEachIndexed { i, face -> slots[i].draw(face) }
+    }
 
-        val mask = mask
+    private fun Slot.draw(face: Face) {
+        glUniform1f(glGetUniformLocation(lipstickProgram, "uLipLight"), face.lipLight)
+        val mask = face.mask
         glUniform1f(glGetUniformLocation(lipstickProgram, "uHasMask"), if (mask == null) 0f else 1f)
         if (mask != null) {
             glUniformMatrix3fv(
@@ -217,12 +248,13 @@ class FramePainter {
         private fun floatBuffer(size: Int): FloatBuffer =
             ByteBuffer.allocateDirect(4 * size).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-        fun createTexture(width: Int, height: Int, format: Int = GL_RGBA8): Int {
+        /** With more than one of [levels], smaller copies are kept for drawing it smaller. */
+        fun createTexture(width: Int, height: Int, format: Int = GL_RGBA8, levels: Int = 1): Int {
             val id = IntArray(1)
             glGenTextures(1, id, 0)
             glBindTexture(GL_TEXTURE_2D, id[0])
-            glTexStorage2D(GL_TEXTURE_2D, 1, format, width, height)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexStorage2D(GL_TEXTURE_2D, levels, format, width, height)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (levels > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)

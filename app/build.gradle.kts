@@ -46,6 +46,9 @@ android {
         buildConfig = true
     }
 
+    // Lets the PC tests run code that writes to Android's log.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     // Stored uncompressed, because the app reads the models straight from its APK.
     androidResources { noCompress += listOf("task", "tflite") }
 

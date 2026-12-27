@@ -1,24 +1,14 @@
 package app.lipstick.tryon.camera
 
 import android.graphics.Bitmap
-import app.lipstick.tryon.face.FaceMask
-import app.lipstick.tryon.face.LipContours
+import app.lipstick.tryon.face.Face
 
-/** One camera frame together with the lips found in that same frame. */
+/** One picture, from the camera or the gallery, together with the faces found in that same picture. */
 class CameraFrame(val bitmap: Bitmap) {
+    /** The clockwise turn that makes the picture upright. */
     var rotationDegrees = 0
     var mirror = false
-    var hasLips = false
-    val lips = FloatArray(2 * LipContours.ALL.size)
-
-    /** Left, top, right and bottom of the face, from 0 to 1 across the bitmap. */
-    val face = FloatArray(4)
-
-    /** Which parts of the face can be seen, or null to paint all of the lips. */
-    var mask: FaceMask? = null
-
-    /** How bright the bare lips are, see [app.lipstick.tryon.face.LipLight]. */
-    var lipLight = 1f
+    var faces = emptyList<Face>()
     var copyNs = 0L
     var trackNs = 0L
 }

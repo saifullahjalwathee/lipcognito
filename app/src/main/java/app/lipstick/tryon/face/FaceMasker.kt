@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.util.Log
 import app.lipstick.tryon.camera.CameraFrame
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
@@ -26,90 +25,69 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class FaceMasker(
     private val context: Context,
-    private val preferGpu: Boolean,
+    preferGpu: Boolean,
     private val onTimed: (Long) -> Unit = {},
 ) : AutoCloseable {
-    @Volatile private var latest: ByteArray? = null
-
     private val worker = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean()
     private val liveInput = newInput()
     private var lastStartNs = 0L
 
-    /** Bumped when the face is lost, so a result still being worked out is not used for the next one. */
-    @Volatile private var round = 0
+    private val segmenter = QuickStart("FaceMasker", worker, preferGpu, ::load).also { it.start() }
 
-    // Used only on the worker thread.
-    private var model: ImageSegmenter? = null
-
-    init {
-        // Loading takes a moment, so get it done before the first face appears.
-        worker.execute { model = load() }
-    }
+    /** What the model runs on now, or null while it loads. */
+    val runsOn get() = segmenter.runsOn
 
     /**
-     * Gives [frame] the newest mask, and starts on the next one unless still busy. Returns at once.
-     * Until a new face has been checked it counts as covered, so lipstick never flashes over a hand.
+     * Starts checking whoever in [frame] has waited longest, unless still busy. Returns at once.
+     * [people] are those behind [faces], in the same order.
      */
-    fun update(frame: CameraFrame) {
-        offer(frame)
-        frame.mask = FaceMask(latest ?: FaceMask.COVERED, frame.frameToCrop())
-    }
-
-    private fun offer(frame: CameraFrame) {
+    fun check(frame: CameraFrame, faces: List<Face>, people: List<Person>) {
         val now = System.nanoTime()
-        if (now - lastStartNs < INTERVAL_NS || !busy.compareAndSet(false, true)) return
+        if (faces.isEmpty() || now - lastStartNs < INTERVAL_NS / minOf(faces.size, 2)) return
+        if (!busy.compareAndSet(false, true)) return
         lastStartNs = now
+        val next = people.indices.minBy { people[it].checkedAtNs }
+        val person = people[next]
+        person.checkedAtNs = now
         // Copied here, because the frame is reused as soon as this returns.
-        cropTo(liveInput, frame.bitmap, frame.frameToCrop())
-        val startedIn = round
+        cropTo(liveInput, frame.bitmap, frame.frameToCrop(faces[next]))
         worker.execute {
             try {
                 val start = System.nanoTime()
-                val mask = run(liveInput)
+                person.mask = run(liveInput)
                 onTimed(System.nanoTime() - start)
-                if (startedIn == round) latest = mask
             } finally {
                 busy.set(false)
             }
         }
     }
 
+    /**
+     * The newest result for [person], placed over their [face] in [frame]. Until someone has been
+     * checked they count as covered, so lipstick never flashes over a hand.
+     */
+    fun latest(frame: CameraFrame, face: Face, person: Person) =
+        FaceMask(person.mask ?: FaceMask.COVERED, frame.frameToCrop(face))
+
     /** Works on a still picture. [frame] must not change until the result is ready. */
-    fun maskOf(frame: CameraFrame): Future<FaceMask> = worker.submit(
+    fun maskOf(frame: CameraFrame, face: Face): Future<FaceMask> = worker.submit(
         Callable {
             val input = newInput()
-            val frameToCrop = frame.frameToCrop()
+            val frameToCrop = frame.frameToCrop(face)
             cropTo(input, frame.bitmap, frameToCrop)
             FaceMask(run(input), frameToCrop)
         },
     )
 
-    /** Forgets the current result, for when the face is lost. */
-    fun reset() {
-        round++
-        latest = null
-    }
-
     private fun run(input: Bitmap): ByteArray {
-        val model = checkNotNull(model) { "The masking model did not load" }
+        val model = checkNotNull(segmenter.model) { "The masking model did not load" }
         // Never close this image: closing it recycles the bitmap, which is reused.
         val result = model.segment(BitmapImageBuilder(input).build())
         val face = result.confidenceMasks().get()[FACE_SKIN]
         val values = FloatArray(FaceMask.SIZE * FaceMask.SIZE)
         ByteBufferExtractor.extract(face).order(ByteOrder.nativeOrder()).asFloatBuffer().get(values)
         return ByteArray(values.size) { (values[it] * 255).toInt().toByte() }
-    }
-
-    private fun load(): ImageSegmenter {
-        if (preferGpu) {
-            try {
-                return load(Delegate.GPU)
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "GPU masking is unavailable, using the CPU", e)
-            }
-        }
-        return load(Delegate.CPU)
     }
 
     private fun load(delegate: Delegate): ImageSegmenter {
@@ -121,29 +99,27 @@ class FaceMasker(
             .build()
         val model = ImageSegmenter.createFromOptions(context, options)
         try {
-            // Run once now, so a broken GPU driver fails here where we can still fall back.
+            // Run once now, so a broken GPU driver fails here and not in the live view.
             model.segment(BitmapImageBuilder(newInput()).build())
         } catch (e: RuntimeException) {
             model.close()
             throw e
         }
-        Log.i(TAG, "Masking on $delegate")
         return model
     }
 
     override fun close() {
-        worker.execute { model?.close() }
+        segmenter.close()
         worker.shutdown()
     }
 
     private companion object {
-        const val TAG = "FaceMasker"
         const val MODEL = "face_parts.tflite"
 
         /** The model's classes: background, hair, body skin, face skin, clothes, other things. */
         const val FACE_SKIN = 3
 
-        /** At most 15 times a second, which keeps the phone cool and still feels immediate. */
+        /** 15 checks a second for one face and at most 30 for several, which keeps the phone cool. */
         const val INTERVAL_NS = 66_000_000L
 
         val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -151,8 +127,8 @@ class FaceMasker(
         fun newInput(): Bitmap =
             Bitmap.createBitmap(FaceMask.SIZE, FaceMask.SIZE, Bitmap.Config.ARGB_8888)
 
-        fun CameraFrame.frameToCrop() =
-            FaceCrop.frameToCrop(face, bitmap.width, bitmap.height, rotationDegrees)
+        fun CameraFrame.frameToCrop(face: Face) =
+            FaceCrop.frameToCrop(face.outline, bitmap.width, bitmap.height, rotationDegrees)
 
         fun cropTo(input: Bitmap, source: Bitmap, frameToCrop: FloatArray) {
             val m = frameToCrop

@@ -4,6 +4,7 @@ import android.opengl.GLES30.GL_COLOR_BUFFER_BIT
 import android.opengl.GLES30.glClear
 import android.opengl.GLES30.glClearColor
 import android.opengl.GLSurfaceView
+import app.lipstick.tryon.camera.CameraFrame
 import app.lipstick.tryon.camera.FrameExchange
 import app.lipstick.tryon.model.Look
 import app.lipstick.tryon.perf.FrameStats
@@ -19,13 +20,22 @@ class LipstickRenderer(
     /** The lipstick to show, or null for bare lips. */
     @Volatile var look: Look? = null
 
+    /** A picture to show instead of the camera, or null. */
+    @Volatile var picture: CameraFrame? = null
+
+    /** Room to keep free above and below [picture], so the controls do not cover it. */
+    @Volatile var topInset = 0
+    @Volatile var bottomInset = 0
+
     private lateinit var painter: FramePainter
+    private var loadedPicture: CameraFrame? = null
     private var viewWidth = 1
     private var viewHeight = 1
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // Everything from an earlier OpenGL context is gone, so start over.
         painter = FramePainter()
+        loadedPicture = null
         glClearColor(0f, 0f, 0f, 1f)
     }
 
@@ -36,17 +46,39 @@ class LipstickRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         val start = System.nanoTime()
-        val frame = frames.take()
-        if (frame != null) painter.load(frame)
-
         glClear(GL_COLOR_BUFFER_BIT)
-        if (painter.hasFrame) painter.draw(viewWidth, viewHeight, look, showOutline)
+        val picture = picture
+        val frame = frames.take()
+        if (picture != null) {
+            // The camera may still hand over a last frame while it stops.
+            frame?.let(frames::recycle)
+            drawPicture(picture)
+            return
+        }
+        if (loadedPicture != null) {
+            loadedPicture = null
+            painter.clear()
+        }
+        if (frame != null) painter.load(frame)
+        if (painter.hasFrame) painter.draw(Viewport(0, 0, viewWidth, viewHeight), look, showOutline)
 
         if (frame != null) {
             val end = System.nanoTime()
-            val visible = if (frame.hasLips) frame.mask?.visibleLips(frame.lips) ?: 1f else 0f
-            stats.record(end, frame.copyNs, frame.trackNs, end - start, frame.hasLips, visible)
+            val visible = frame.faces.map { it.mask?.visibleLips(it.lips) ?: 1f }
+            stats.record(
+                end, frame.copyNs, frame.trackNs, end - start, visible.isNotEmpty(),
+                if (visible.isEmpty()) 0f else visible.average().toFloat(),
+            )
             frames.recycle(frame)
         }
+    }
+
+    private fun drawPicture(picture: CameraFrame) {
+        if (picture !== loadedPicture) {
+            painter.load(picture, shrinks = true)
+            loadedPicture = picture
+        }
+        val height = maxOf(1, viewHeight - topInset - bottomInset)
+        painter.draw(Viewport(0, bottomInset, viewWidth, height), look, showOutline, fit = true)
     }
 }

@@ -30,7 +30,7 @@ object OffscreenRenderer {
             }
             val painter = FramePainter()
             painter.load(frame)
-            painter.draw(width, height, look, flip = true)
+            painter.draw(Viewport(0, 0, width, height), look, flip = true)
 
             val pixels = ByteBuffer.allocateDirect(4 * width * height)
             glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels)

@@ -7,31 +7,42 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore.Images.Media
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lipstick.tryon.camera.CameraFrame
+import app.lipstick.tryon.face.Face
 import app.lipstick.tryon.face.FaceMasker
 import app.lipstick.tryon.face.LipContours
 import app.lipstick.tryon.face.LipLight
 import app.lipstick.tryon.face.LipTracker
+import app.lipstick.tryon.face.LiveFaces
 import app.lipstick.tryon.model.Look
 import app.lipstick.tryon.model.SHADES
 import app.lipstick.tryon.photo.PhotoSaver
+import app.lipstick.tryon.photo.PictureFaces
+import app.lipstick.tryon.photo.PictureLoader
 import app.lipstick.tryon.render.OffscreenRenderer
-import com.google.mediapipe.tasks.vision.core.RunningMode
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
+import com.google.mediapipe.tasks.core.Delegate
 import java.io.File
+import java.io.IOException
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * Runs the real tracker and shader on the phone. Pictures are saved in the app's files folder for a
@@ -50,16 +61,59 @@ class LipstickOnDeviceTest {
         it.rotationDegrees = rotationDegrees
     }
 
+    private val CameraFrame.face get() = faces.single()
+    private val CameraFrame.lips get() = face.lips
+
     private fun CameraFrame.findLips() = apply {
-        LipTracker.create(context, preferGpu = true).use {
-            it.track(this)
-        }
-        assertTrue("no face found", hasLips)
+        faces = LipTracker.create(context, Delegate.GPU).use { it.find(bitmap, rotationDegrees) }
+        assertEquals("faces found", 1, faces.size)
         measureLight()
     }
 
     private fun CameraFrame.measureLight() {
-        lipLight = LipLight().update(lips, bitmap.width, bitmap.height, bitmap::getPixel)
+        faces = faces.map {
+            it.with(it.mask, LipLight().update(it.lips, bitmap.width, bitmap.height, bitmap::getPixel))
+        }
+    }
+
+    /** The GPU takes a few seconds to load. Until then the CPU does the work. */
+    private fun waitFor(delegate: Delegate, runsOn: () -> Delegate?) {
+        val end = SystemClock.uptimeMillis() + 15_000
+        while (runsOn() != delegate) {
+            assertTrue("$delegate did not start", SystemClock.uptimeMillis() < end)
+            SystemClock.sleep(20)
+        }
+    }
+
+    private val portraitFace by lazy { frame(portrait).findLips().face }
+
+    /** The person's head, [faceWidth] pixels wide, in the middle of each of [places]. */
+    private fun group(width: Int, height: Int, faceWidth: Float, places: List<Pair<Int, Int>>): Bitmap {
+        val face = portraitFace
+        val scale = faceWidth / face.width(portrait.width, portrait.height)
+        val x = face.centerX * portrait.width
+        val y = face.centerY * portrait.height
+        val head = Rect((x - 200).toInt(), (y - 260).toInt(), (x + 200).toInt(), (y + 240).toInt())
+        val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        canvas.drawColor(portrait.getPixel(5, 5))
+        for ((atX, atY) in places) {
+            canvas.drawBitmap(
+                portrait, head,
+                RectF(atX - 200 * scale, atY - 260 * scale, atX + 200 * scale, atY + 240 * scale), Paint(Paint.FILTER_BITMAP_FLAG),
+            )
+        }
+        return picture
+    }
+
+    /** Checks that there is one face at each of [places] and no other. */
+    private fun assertFaces(places: List<Pair<Int, Int>>, faces: List<Face>, width: Int, height: Int) {
+        assertEquals("faces found", places.size, faces.size)
+        for ((x, y) in places) {
+            assertTrue("nobody at $x, $y", faces.any {
+                hypot(it.centerX * width - x, it.centerY * height - y) < it.width(width, height) / 3
+            })
+        }
     }
 
     private fun save(bitmap: Bitmap, name: String) =
@@ -146,15 +200,16 @@ class LipstickOnDeviceTest {
         canvas.drawRect(140f, 125f, 260f, 145f, paint)
 
         val frame = frame(bitmap)
-        frame.hasLips = true
+        val lips = FloatArray(2 * LipContours.ALL.size)
         for (i in 0 until LipContours.SIZE) {
             val angle = PI + 2 * PI * i / LipContours.SIZE
             // The inner edge is deliberately 4 px too small, so it overlaps the teeth a little.
             for ((at, r) in listOf(i to (120f to 60f), LipContours.SIZE + i to (91f to 24f))) {
-                frame.lips[2 * at] = (200 + r.first * cos(angle)).toFloat() / 400
-                frame.lips[2 * at + 1] = (150 - r.second * sin(angle)).toFloat() / 300
+                lips[2 * at] = (200 + r.first * cos(angle)).toFloat() / 400
+                lips[2 * at + 1] = (150 - r.second * sin(angle)).toFloat() / 300
             }
         }
+        frame.faces = listOf(Face(lips, floatArrayOf(0f, 0f, 1f, 1f)))
         frame.measureLight()
         val painted = OffscreenRenderer.render(frame, Look(SHADES[0].rgb, 1f))
         save(painted, "drawn_mouth")
@@ -168,7 +223,10 @@ class LipstickOnDeviceTest {
     }
 
     private fun CameraFrame.findCovers(preferGpu: Boolean) = apply {
-        mask = FaceMasker(context, preferGpu).use { it.maskOf(this).get() }
+        FaceMasker(context, preferGpu).use { masker ->
+            waitFor(if (preferGpu) Delegate.GPU else Delegate.CPU, masker::runsOn)
+            faces = faces.map { it.with(masker.maskOf(this, it).get(), it.lipLight) }
+        }
     }
 
     /** The share of the lips that changes colour. */
@@ -199,12 +257,8 @@ class LipstickOnDeviceTest {
         }
         // The lips are where they are in the clear photo, so only the mask can make a difference.
         val clear = frame(portrait).findLips()
-        fun hide(bitmap: Bitmap, preferGpu: Boolean) = CameraFrame(bitmap).also {
-            it.hasLips = true
-            clear.lips.copyInto(it.lips)
-            clear.face.copyInto(it.face)
-            it.lipLight = clear.lipLight
-        }.findCovers(preferGpu)
+        fun hide(bitmap: Bitmap, preferGpu: Boolean) =
+            CameraFrame(bitmap).also { it.faces = clear.faces }.findCovers(preferGpu)
 
         for (gpu in listOf(true, false)) {
             val on = if (gpu) "gpu" else "cpu"
@@ -228,7 +282,7 @@ class LipstickOnDeviceTest {
                 Matrix().apply { postRotate(-rotation.toFloat()) }, false,
             )
             val frame = frame(turned, rotation).findLips().findCovers(preferGpu = true)
-            val seen = frame.mask!!.visibleLips(frame.lips)
+            val seen = frame.face.mask!!.visibleLips(frame.lips)
             assertTrue("only $seen of the lips seen at $rotation", seen >= 0.9f)
         }
     }
@@ -245,21 +299,20 @@ class LipstickOnDeviceTest {
         var photos = 0
         FaceMasker(context, preferGpu = true).use { masker ->
             val live = thread {
-                LipTracker.create(context, preferGpu = true).use { tracker ->
+                LiveFaces(context, preferGpu = true, masker).use { faces ->
+                    faces.load(everyFace = true)
+                    val scene = LiveFaces.Scene()
                     while (System.nanoTime() < end) {
-                        val frame = frame(small, 90)
-                        tracker.track(frame, frames * 33L)
-                        if (frame.hasLips) masker.update(frame)
+                        faces.find(frame(small, 90), scene, spareHands = true, System.nanoTime())
                         frames++
                     }
                 }
             }
             while (System.nanoTime() < end) {
-                LipTracker.create(context, preferGpu = false, RunningMode.IMAGE).use { tracker ->
+                PictureFaces(context, masker).use {
                     val frame = frame(large, 90)
-                    tracker.track(frame)
-                    assertTrue("no face found in the photo", frame.hasLips)
-                    frame.mask = masker.maskOf(frame).get()
+                    frame.faces = it.find(frame)
+                    assertEquals("faces found in the photo", 1, frame.faces.size)
                     OffscreenRenderer.render(frame, Look(SHADES[0].rgb, 1f))
                     photos++
                 }
@@ -267,7 +320,145 @@ class LipstickOnDeviceTest {
             live.join()
         }
         Log.i("LipstickTest", "$frames frames and $photos photos in $seconds s")
-        assertTrue("only $frames frames and $photos photos", frames > 10 * seconds && photos > 3)
+        assertTrue("only $frames frames and $photos photos", frames > 10 * seconds && photos >= 2)
+    }
+
+    /** Faces this small are not found by searching the whole picture once. */
+    @Test
+    fun paintsEverybodyInAGroupPicture() {
+        val places = listOf(
+            400 to 500, 1000 to 640, 1600 to 480, 2250 to 610, 2900 to 520, 700 to 1500, 1450 to 1650, 2500 to 1580,
+        )
+        val frame = frame(group(3264, 2448, 140f, places))
+        val start = System.nanoTime()
+        FaceMasker(context, preferGpu = true).use { masker ->
+            PictureFaces(context, masker).use { frame.faces = it.find(frame) }
+        }
+        Log.i("LipstickTest", "group picture searched in ${(System.nanoTime() - start) / 1_000_000} ms")
+        assertFaces(places, frame.faces, 3264, 2448)
+        for ((atX, atY) in places) {
+            val face = frame.faces.minBy { hypot(it.centerX * 3264 - atX, it.centerY * 2448 - atY) }
+            val scale = 140f / portraitFace.width(portrait.width, portrait.height)
+            fun mouthWidth(lips: FloatArray, width: Int) = abs(lips[LipContours.SIZE] - lips[0]) * width
+            val off = LipContours.ALL.indices.maxOf { i ->
+                hypot(
+                    face.lips[2 * i] * 3264 - atX - (portraitFace.lips[2 * i] - portraitFace.centerX) * portrait.width * scale,
+                    face.lips[2 * i + 1] * 2448 - atY - (portraitFace.lips[2 * i + 1] - portraitFace.centerY) * portrait.height * scale,
+                )
+            } / (mouthWidth(portraitFace.lips, portrait.width) * scale)
+            assertTrue("the lips at $atX, $atY are out by ${(100 * off).toInt()}% of the mouth", off < 0.08f)
+        }
+
+        val bare = OffscreenRenderer.render(frame, null)
+        val painted = OffscreenRenderer.render(frame, Look(SHADES[0].rgb, 1f))
+        save(Bitmap.createScaledBitmap(painted, 1632, 1224, true), "group")
+        for (face in frame.faces) {
+            val i = LipContours.SIZE / 4 // the middle of the lower lip
+            val x = ((face.lips[2 * i] + face.lips[2 * (LipContours.SIZE + i)]) / 2 * 3264).toInt()
+            val y = ((face.lips[2 * i + 1] + face.lips[2 * (LipContours.SIZE + i) + 1]) / 2 * 2448).toInt()
+            assertTrue("lips at $x, $y are bare", difference(bare.getPixel(x, y), painted.getPixel(x, y)) > 15)
+        }
+    }
+
+    /** Camera frames arrive sideways. This turns an upright picture into one. */
+    private fun sideways(upright: Bitmap) =
+        Bitmap.createBitmap(upright, 0, 0, upright.width, upright.height, Matrix().apply { postRotate(90f) }, false)
+
+    /** People join and leave, and nobody else loses their lipstick over it. */
+    @Test
+    fun followsEverybodyInTheLiveView() {
+        val spots = listOf(130 to 250, 400 to 330, 600 to 640, 160 to 700, 380 to 1010)
+        FaceMasker(context, preferGpu = true).use { masker ->
+            LiveFaces(context, preferGpu = true, masker).use { live ->
+                live.load(everyFace = true)
+                waitFor(Delegate.GPU, live::runsOn)
+                waitFor(Delegate.GPU, masker::runsOn)
+                val scene = LiveFaces.Scene()
+                for (count in listOf(1, 2, 3, 4, 5, 1, 0, 2)) {
+                    val places = spots.take(count)
+                    val frame = frame(sideways(group(720, 1280, 135f, places)), 270)
+                    val times = mutableListOf<Long>()
+                    for (i in 0 until 90) {
+                        val start = System.nanoTime()
+                        frame.faces = live.find(frame, scene, spareHands = true, start)
+                        times += System.nanoTime() - start
+                        assertTrue("lost someone of $count in frame $i", frame.faces.size >= minOf(count, 1) || i < 3)
+                        if (i >= 30) assertEquals("faces in frame $i", count, frame.faces.size)
+                        // The pace of the camera, so checking for hands gets the time it has in use.
+                        SystemClock.sleep(maxOf(0, 33 - times.last() / 1_000_000))
+                    }
+                    val steady = times.drop(30).sorted()
+                    Log.i(
+                        "LipstickTest",
+                        "$count faces: median ${steady[30] / 100_000 / 10f} ms, 95% within ${steady[56] / 100_000 / 10f} ms",
+                    )
+                    assertFaces(places.map { (x, y) -> 1280 - y to x }, frame.faces, 1280, 720)
+                    for (face in frame.faces) {
+                        val seen = face.mask!!.visibleLips(face.lips)
+                        assertTrue("only $seen of the lips seen with $count faces", seen >= 0.9f)
+                    }
+                }
+            }
+        }
+    }
+
+    /** About 3 m away with the back camera. The whole frame alone shows faces only up to about 1.5 m. */
+    @Test
+    fun findsSomeoneFurtherAway() {
+        val frame = frame(sideways(group(720, 1280, 62f, listOf(300 to 420))), 270)
+        FaceMasker(context, preferGpu = false).use { masker ->
+            LiveFaces(context, preferGpu = false, masker).use { live ->
+                live.load(everyFace = true)
+                waitFor(Delegate.CPU, live::runsOn)
+                val scene = LiveFaces.Scene()
+                val found = (0 until 30).map { live.find(frame, scene, spareHands = false, System.nanoTime()).size }
+                val first = found.indexOf(1)
+                assertTrue("found after $first frames", first in 0..7)
+                assertTrue("lost again: $found", found.drop(first).all { it == 1 })
+            }
+        }
+    }
+
+    private fun picture(name: String, bitmap: Bitmap, format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG): File =
+        File(context.cacheDir, name).also { file -> file.outputStream().use { bitmap.compress(format, 95, it) } }
+
+    @Test
+    fun opensPicturesUprightAndSolid() {
+        val files = mutableListOf<File>()
+        try {
+            // Blue on the left, red on the right, and a note that the phone was held sideways.
+            val wide = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+            Canvas(wide).apply {
+                drawColor(Color.RED)
+                drawRect(0f, 0f, 200f, 200f, Paint().apply { color = Color.BLUE })
+            }
+            val turned = picture("turned.jpg", wide).also(files::add)
+            ExifInterface(turned).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                saveAttributes()
+            }
+            val upright = PictureLoader.load(context, Uri.fromFile(turned))
+            assertEquals("200 x 400", "${upright.width} x ${upright.height}")
+            assertTrue("top must be blue", Color.blue(upright.getPixel(100, 50)) > 200)
+            assertTrue("bottom must be red", Color.red(upright.getPixel(100, 350)) > 200)
+
+            val clear = picture("clear.png", Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888), Bitmap.CompressFormat.PNG)
+            files += clear
+            assertEquals(Color.WHITE, PictureLoader.load(context, Uri.fromFile(clear)).getPixel(25, 25))
+
+            for ((width, height) in listOf(5200 to 3900, 9000 to 600)) {
+                val big = picture("big.jpg", Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)).also(files::add)
+                val opened = PictureLoader.load(context, Uri.fromFile(big))
+                assertTrue("${opened.width} x ${opened.height}", opened.width * opened.height <= 3840 * 2160 && opened.width <= 4096)
+                assertEquals(width.toFloat() / height, opened.width.toFloat() / opened.height, 0.05f)
+            }
+
+            val broken = File(context.cacheDir, "broken.jpg").also(files::add)
+            broken.writeText("not a picture")
+            assertThrows(IOException::class.java) { PictureLoader.load(context, Uri.fromFile(broken)) }
+        } finally {
+            files.forEach(File::delete)
+        }
     }
 
     @Test

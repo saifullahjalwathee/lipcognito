@@ -2,8 +2,8 @@ package app.lipstick.tryon.perf
 
 import java.util.Locale
 
-/** Rolling timings for the most recent frames. */
-class FrameStats(private val capacity: Int = 150) {
+/** Rolling timings for the most recent frames. [openedAtNs] is when the app was started. */
+class FrameStats(private val capacity: Int = 150, private val openedAtNs: Long = 0) {
     private class Sample(
         val atNs: Long,
         val copyNs: Long,
@@ -32,11 +32,15 @@ class FrameStats(private val capacity: Int = 150) {
         val maskMs: Double,
         /** How much of the lips was visible, on average. */
         val lipsPercent: Double,
+        /** From opening the app to the first camera picture and to the first lipstick, or 0 before that. */
+        val pictureAfterMs: Double,
+        val lipstickAfterMs: Double,
     ) {
         override fun toString(): String = String.format(
             Locale.ROOT,
-            "fps=%.1f copy=%.1f track=%.1f draw=%.1f total=%.1f p95=%.1f face=%.0f camera=%.1f exposure=%.1f mask=%.1f lips=%.0f",
+            "fps=%.1f copy=%.1f track=%.1f draw=%.1f total=%.1f p95=%.1f face=%.0f camera=%.1f exposure=%.1f mask=%.1f lips=%.0f opened=%.0f painted=%.0f",
             fps, copyMs, trackMs, drawMs, totalMs, totalP95Ms, facePercent, cameraFps, exposureMs, maskMs, lipsPercent,
+            pictureAfterMs, lipstickAfterMs,
         )
     }
 
@@ -44,10 +48,14 @@ class FrameStats(private val capacity: Int = 150) {
     private val captures = ArrayDeque<Long>()
     private var exposureNs = 0L
     private var maskNs = 0L
+    private var pictureAfterNs = 0L
+    private var lipstickAfterNs = 0L
 
     /** Records one drawn frame. [atNs] is when drawing finished. */
     @Synchronized
     fun record(atNs: Long, copyNs: Long, trackNs: Long, drawNs: Long, hasFace: Boolean, visibleLips: Float = 1f) {
+        if (pictureAfterNs == 0L) pictureAfterNs = atNs - openedAtNs
+        if (lipstickAfterNs == 0L && visibleLips > 0 && hasFace) lipstickAfterNs = atNs - openedAtNs
         if (samples.size == capacity) samples.removeFirst()
         samples.addLast(Sample(atNs, copyNs, trackNs, drawNs, hasFace, visibleLips))
     }
@@ -90,6 +98,8 @@ class FrameStats(private val capacity: Int = 150) {
             exposureMs = exposureNs / 1e6,
             maskMs = maskNs / 1e6,
             lipsPercent = 100.0 * samples.map { it.visibleLips }.average(),
+            pictureAfterMs = pictureAfterNs / 1e6,
+            lipstickAfterMs = lipstickAfterNs / 1e6,
         )
     }
 

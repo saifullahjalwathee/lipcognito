@@ -54,6 +54,15 @@ class FrameTransformTest {
         assertPoint(-1f, 2f, m.map(0f, 0f))
     }
 
+    @Test
+    fun `shows all of a picture with room to spare`() {
+        val tall = FrameTransform.frameToClip(1000, 1000, 0, false, 500, 1000, fit = true)
+        assertPoint(-1f, 0.5f, tall.map(0f, 0f))
+        assertPoint(1f, -0.5f, tall.map(1f, 1f))
+        val wide = FrameTransform.frameToClip(1000, 1000, 0, false, 1000, 500, fit = true)
+        assertPoint(-0.5f, 1f, wide.map(0f, 0f))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `rejects a rotation that is not a quarter turn`() {
         FrameTransform.frameToClip(1280, 720, 45, false, 720, 1280)
