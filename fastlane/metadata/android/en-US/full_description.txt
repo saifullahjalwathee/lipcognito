@@ -1,0 +1,21 @@
+Lipcognito is a private lipstick try-on app. Point the camera at your face, or pick a photo, and see how a shade looks on you. Everything happens on your phone, and the app has no permission to use the internet, so it can't upload your photos.
+
+I made it because most of the makeup apps I came across felt sketchy: full of ads, full of telemetry, and happy to send your selfie to some server you know nothing about.
+
+What it does:
+
+* Live lipstick with the front or back camera
+* Lipstick on a photo from your gallery, while the original stays as it is
+* Works on groups: up to 5 people live, and everyone it finds in a photo
+* 24 shades, a colour picker to mix your own, and a strength slider
+* Skips hands and cups in front of the lips
+* Saves the look to your gallery when you want to keep it
+
+What it doesn't do:
+
+* No internet permission
+* No ads
+* No telemetry
+* No account
+
+It needs a 64-bit ARM phone with Android 9 or newer. It has been tested on one phone so far, a OnePlus Nord 6, where it runs at about 30 frames a second for one person. Groups are a bit less smooth.

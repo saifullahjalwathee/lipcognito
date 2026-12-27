@@ -39,7 +39,8 @@ data class Area(val left: Int, val top: Int, val width: Int, val height: Int) {
 }
 
 /**
- * The face finder shrinks whatever it is given, and misses faces narrower than about 9% of that.
+ * The face finder shrinks whatever it is given, and misses faces narrower than 9 to 12% of that,
+ * depending on the person.
  * Searching parts of the picture as well finds people who are further away.
  */
 object SearchAreas {
@@ -107,7 +108,7 @@ class LiveSearch {
     }
 
     private companion object {
-        /** Above the 9% that the finder needs, so it does not go back and forth. */
-        const val NEAR = 0.12f
+        /** Well above the 12% that the finder may need, or it would go back and forth and lose the face each time. */
+        const val NEAR = 0.15f
     }
 }

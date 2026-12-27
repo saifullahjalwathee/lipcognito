@@ -87,10 +87,12 @@ class SearchAreasTest {
         search.report(emptyList(), 1280, 720)
         val small = search.area(1280, 720)
         assertEquals(720, small.width)
-        val far = listOf(face(640f, 360f, 80f, 1280, 720))
-        repeat(5) {
-            search.report(far, 1280, 720)
-            assertEquals(small, search.area(1280, 720))
+        // The wider one is about the smallest that the finder needs in the whole frame for some people.
+        for (width in listOf(80f, 160f)) {
+            repeat(5) {
+                search.report(listOf(face(640f, 360f, width, 1280, 720)), 1280, 720)
+                assertEquals(small, search.area(1280, 720))
+            }
         }
         search.report(listOf(face(640f, 360f, 200f, 1280, 720)), 1280, 720)
         assertEquals("someone near shows up in the whole frame", 1280, search.area(1280, 720).width)

@@ -1,0 +1,8 @@
+The first release:
+
+* Live lipstick with the front or back camera
+* Lipstick on photos from your gallery
+* Groups: up to 5 people live, everyone it finds in a photo
+* 24 shades, a colour picker and a strength slider
+* Skips hands and cups in front of the lips
+* No ads, no telemetry, no internet permission

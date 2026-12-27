@@ -109,8 +109,8 @@ class AppOnDeviceTest {
     /** The real screen with a sample picture in it. The camera stays off, and the saved copy is deleted. */
     @Test
     fun paintsAndSavesAPickedPicture() {
-        val file = File(context.cacheDir, "picked.png")
-        instrumentation.context.assets.open("portrait.png").use { from -> file.outputStream().use(from::copyTo) }
+        val file = File(context.cacheDir, "picked.jpg")
+        instrumentation.context.assets.open("portrait.jpg").use { from -> file.outputStream().use(from::copyTo) }
         val original = BitmapFactory.decodeFile(file.path)
         val gallery = context.contentResolver
         fun photos() = gallery.query(Media.EXTERNAL_CONTENT_URI, arrayOf(Media._ID), null, null, null)!!
@@ -232,6 +232,15 @@ class AppOnDeviceTest {
             tap(R.string.mirror_selfies)
             tap(R.string.keep_screen_on)
             assertEquals(Options(true, spareHands = false, mirrorSelfies = false, brighterInDim = true, keepScreenOn = false), options)
+
+            tap(R.string.licences)
+            // The start of the page and the end of the text, which is too far down to be on screen.
+            waitUntil("the licences are on screen") { node("What Lipcognito is built on") != null }
+            save(instrumentation.uiAutomation.takeScreenshot(), "licences")
+            val licences = context.assets.open("licences.txt").bufferedReader().readText()
+            for (part in listOf("MIT License", "Apache License", "# tasks-core-", "# litert-")) assertTrue("no $part", part in licences)
+            tap(R.string.close_licences)
+            find(context.getString(R.string.licences))
         } finally {
             instrumentation.runOnMainSync(activity::finish)
         }

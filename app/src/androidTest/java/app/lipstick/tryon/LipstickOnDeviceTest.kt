@@ -46,12 +46,12 @@ import org.junit.runner.RunWith
 
 /**
  * Runs the real tracker and shader on the phone. Pictures are saved in the app's files folder for a
- * person to look at. The portrait is the sample photo from Google's Face Landmarker tutorial.
+ * person to look at. See app/src/androidTest/README.md for where the photo comes from.
  */
 @RunWith(AndroidJUnit4::class)
 class LipstickOnDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val portrait by lazy { load("portrait.png") }
+    private val portrait by lazy { load("portrait.jpg") }
 
     private fun load(name: String): Bitmap =
         InstrumentationRegistry.getInstrumentation().context.assets.open(name)
@@ -87,20 +87,28 @@ class LipstickOnDeviceTest {
 
     private val portraitFace by lazy { frame(portrait).findLips().face }
 
-    /** The person's head, [faceWidth] pixels wide, in the middle of each of [places]. */
+    /** The person's head, [faceWidth] pixels wide, with the face's middle at each of [places]. */
     private fun group(width: Int, height: Int, faceWidth: Float, places: List<Pair<Int, Int>>): Bitmap {
         val face = portraitFace
-        val scale = faceWidth / face.width(portrait.width, portrait.height)
+        val size = face.width(portrait.width, portrait.height)
+        val scale = faceWidth / size
         val x = face.centerX * portrait.width
         val y = face.centerY * portrait.height
-        val head = Rect((x - 200).toInt(), (y - 260).toInt(), (x + 200).toInt(), (y + 240).toInt())
+        val head = Rect(
+            maxOf(0f, x - 0.75f * size).toInt(), maxOf(0f, y - size).toInt(),
+            minOf(portrait.width.toFloat(), x + 0.75f * size).toInt(), minOf(portrait.height.toFloat(), y + size).toInt(),
+        )
         val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(picture)
         canvas.drawColor(portrait.getPixel(5, 5))
         for ((atX, atY) in places) {
             canvas.drawBitmap(
                 portrait, head,
-                RectF(atX - 200 * scale, atY - 260 * scale, atX + 200 * scale, atY + 240 * scale), Paint(Paint.FILTER_BITMAP_FLAG),
+                RectF(
+                    atX + (head.left - x) * scale, atY + (head.top - y) * scale,
+                    atX + (head.right - x) * scale, atY + (head.bottom - y) * scale,
+                ),
+                Paint(Paint.FILTER_BITMAP_FLAG),
             )
         }
         return picture
@@ -167,7 +175,7 @@ class LipstickOnDeviceTest {
             val drawn = OffscreenRenderer.render(frame, null)
             assertEquals(portrait.width, drawn.width)
             assertEquals(portrait.height, drawn.height)
-            assertTrue("picture differs at $rotation", difference(expected.getPixel(300, 700), drawn.getPixel(300, 700)) < 12)
+            assertTrue("picture differs at $rotation", difference(expected.getPixel(300, 550), drawn.getPixel(300, 550)) < 12)
 
             for (i in LipContours.ALL.indices) {
                 val x = frame.lips[2 * i]
@@ -249,11 +257,11 @@ class LipstickOnDeviceTest {
     fun leavesHandsAndCupsBare() {
         // The person's own hand from the same photo, moved up over all or half of the mouth.
         val hand = load("hand.png")
-        val behindHand = covered { drawBitmap(hand, 420f, 325f, null) }
-        val halfBehindHand = covered { drawBitmap(hand, 490f, 325f, null) }
+        val behindHand = covered { drawBitmap(hand, 250f, 105f, null) }
+        val halfBehindHand = covered { drawBitmap(hand, 345f, 120f, null) }
         val behindCup = covered {
-            drawRoundRect(430f, 350f, 590f, 520f, 18f, 18f, Paint().apply { color = Color.rgb(70, 110, 170) })
-            drawOval(430f, 335f, 590f, 372f, Paint().apply { color = Color.rgb(95, 135, 195) })
+            drawRoundRect(320f, 315f, 490f, 485f, 18f, 18f, Paint().apply { color = Color.rgb(70, 110, 170) })
+            drawOval(320f, 295f, 490f, 335f, Paint().apply { color = Color.rgb(95, 135, 195) })
         }
         // The lips are where they are in the clear photo, so only the mask can make a difference.
         val clear = frame(portrait).findLips()
@@ -367,7 +375,7 @@ class LipstickOnDeviceTest {
     /** People join and leave, and nobody else loses their lipstick over it. */
     @Test
     fun followsEverybodyInTheLiveView() {
-        val spots = listOf(130 to 250, 400 to 330, 600 to 640, 160 to 700, 380 to 1010)
+        val spots = listOf(150 to 200, 520 to 330, 160 to 620, 540 to 760, 280 to 1090)
         FaceMasker(context, preferGpu = true).use { masker ->
             LiveFaces(context, preferGpu = true, masker).use { live ->
                 live.load(everyFace = true)
@@ -376,7 +384,7 @@ class LipstickOnDeviceTest {
                 val scene = LiveFaces.Scene()
                 for (count in listOf(1, 2, 3, 4, 5, 1, 0, 2)) {
                     val places = spots.take(count)
-                    val frame = frame(sideways(group(720, 1280, 135f, places)), 270)
+                    val frame = frame(sideways(group(720, 1280, 180f, places)), 270)
                     val times = mutableListOf<Long>()
                     for (i in 0 until 90) {
                         val start = System.nanoTime()
@@ -405,7 +413,7 @@ class LipstickOnDeviceTest {
     /** About 3 m away with the back camera. The whole frame alone shows faces only up to about 1.5 m. */
     @Test
     fun findsSomeoneFurtherAway() {
-        val frame = frame(sideways(group(720, 1280, 62f, listOf(300 to 420))), 270)
+        val frame = frame(sideways(group(720, 1280, 92f, listOf(300 to 420))), 270)
         FaceMasker(context, preferGpu = false).use { masker ->
             LiveFaces(context, preferGpu = false, masker).use { live ->
                 live.load(everyFace = true)

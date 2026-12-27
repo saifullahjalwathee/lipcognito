@@ -4,6 +4,16 @@
 
 Lipcognito is a private virtual lipstick try-on app for Android. Point the camera at your face, or pick a photo, and see how a shade looks on you. Everything happens on your phone. The app doesn't even have permission to use the internet.
 
+## Get it
+
+Download the newest APK from the [Releases page](https://github.com/saifullahjalwathee/lipcognito/releases/latest) and open it on your phone. The first time, Android asks whether your browser or file app may install apps.
+
+If you like to check: every release is signed with the same key, with this SHA-256 fingerprint:
+
+`1f6804fb1e101f41c9fec0bb0f2ad442736327b89151474200f3d644e97d0c02`
+
+Want updates without checking back here? [Obtainium](https://github.com/ImranR98/Obtainium) can watch this page for you. I also plan to bring Lipcognito to F-Droid in the middle of 2027, because F-Droid only takes apps that have been developed in public for at least six months.
+
 ## Why I made this
 
 Most of the makeup apps I came across felt sketchy: full of ads, full of telemetry, and happy to send your selfie to some server you know nothing about.
@@ -47,7 +57,7 @@ One thing to know: saved photos go to your phone's normal gallery. If you use a 
 
 ### Does it have ads or tracking?
 
-No ads, no analytics, no account. The face tracking library from Google comes with its own usage logging, so I took out the part that sends it, along with the internet permission.
+No ads, no analytics, no account. The face tracking library from Google normally reports usage figures back to Google. I left out the part that does that, so it isn't in the app at all.
 
 ### Can I try lipstick on a photo I already have?
 
@@ -61,9 +71,13 @@ Yes. It paints up to 5 people live, and everyone it finds in a photo. Live view 
 
 Android 9 or newer, on a 64-bit ARM phone, which covers most phones from the last few years. So far I've only tested it on a OnePlus Nord 6, where it runs at about 30 frames a second.
 
-### Is it on Google Play?
+### Is it on Google Play or F-Droid?
 
-Not right now. For the moment you can build it yourself, see below.
+Not yet. For now, get it from the [Releases page](https://github.com/saifullahjalwathee/lipcognito/releases/latest). F-Droid is planned for the middle of 2027.
+
+### Is it free?
+
+Yes, and open source too. Use it, change it, share it.
 
 ## Good to know
 
@@ -86,4 +100,8 @@ Curious how it works, how fast it is and what went wrong on the way? It's all in
 
 ## Built with
 
-Kotlin, Jetpack Compose, CameraX, OpenGL ES and [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/guide). The two models that find the lips and spot hands come from Google's MediaPipe, under the Apache 2.0 licence. I compressed the second one to make the app smaller.
+Kotlin, Jetpack Compose, CameraX, OpenGL ES and [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/guide). The two models that find the lips and spot hands come from Google's MediaPipe. I compressed the second one to make the app smaller.
+
+## Licence
+
+Lipcognito is under the [MIT licence](LICENSE). The parts it's built on keep their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md) and in the app under Settings.

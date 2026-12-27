@@ -32,4 +32,7 @@
     <string name="brighter_about">Movement looks less smooth</string>
     <string name="keep_screen_on">Keep the screen on</string>
     <string name="keep_screen_on_about">While the app is open</string>
+    <string name="licences">Open-source licences</string>
+    <string name="licences_about">Lipcognito %s is free software under the MIT licence</string>
+    <string name="close_licences">Close the licences</string>
 </resources>
